@@ -3,20 +3,27 @@ import {
   MapPin,
   Users,
   Route,
-  Navigation,
+  Clock,
   TrendingDown,
   ArrowRight,
   Map as MapIcon,
   BarChart3,
-  Clock,
+  Search,
+  Info,
 } from 'lucide-react';
-import { PassengerDistributionChart } from './ChartsPanel';
+import {
+  DistanceComparisonChart,
+  PassengerDistributionChart,
+} from './ChartsPanel';
+import { formatDuration } from '../utils/osrm';
+import { DATA_SIMULATION_NOTICE } from '../data/indonesiaTransitData';
 
 export default function Dashboard({
   stops,
   startId,
   endId,
   result,
+  routeTitle,
   onNavigate,
   onRunOptimization,
 }) {
@@ -31,46 +38,66 @@ export default function Dashboard({
   const distanceSavedPercent = result?.distanceSavedPercent ?? 0;
   const distanceSavedKm = result?.distanceSaved ?? 0;
 
+  const initialDurationMin = result?.initialEval?.totalDurationMin ?? 0;
+  const optimizedDurationMin = result?.bestEval?.totalDurationMin ?? 0;
+  const timeSavedPercent = result?.timeSavedPercent ?? 0;
+  const timeSavedMin = result?.timeSavedMin ?? 0;
+
+  const overallEfficiencyPercent = result?.objectiveSavedPercent ?? 0;
+
   const startStop = stops.find((s) => s.id === startId) || stops[0];
   const endStop = stops.find((s) => s.id === endId) || stops[stops.length - 1];
 
+  const sourceBadge =
+    result?.routeSource === 'osrm'
+      ? 'Jalur Jalan OSRM'
+      : result?.routeSource === 'osrm-hybrid'
+      ? 'OSRM + Penyeberangan'
+      : 'Estimasi Jalan Raya';
+
   const statCards = [
     {
-      title: 'Total Halte',
-      value: `${totalStops} Halte`,
-      sub: `${startStop?.name?.replace('Terminal ', '') || '-'} → ${
-        endStop?.name?.replace('Terminal ', '') || '-'
+      title: 'Koridor & Pemberhentian',
+      value: `${totalStops} Titik`,
+      sub: `${startStop?.city || startStop?.name || '-'} → ${
+        endStop?.city || endStop?.name || '-'
       }`,
       icon: MapPin,
       accent: 'bg-sky-50 text-sky-700 border-sky-200',
     },
     {
-      title: 'Total Jumlah Penumpang',
+      title: 'Total Penumpang (Simulasi)',
       value: `${totalPassengers.toLocaleString('id-ID')} Org`,
       sub: `Rata-rata ${
         totalStops > 0 ? Math.round(totalPassengers / totalStops) : 0
-      } penumpang/halte`,
+      } org/titik`,
       icon: Users,
       accent: 'bg-blue-50 text-blue-800 border-blue-200',
     },
     {
-      title: 'Jarak Rute Awal',
-      value: `${initialDistance.toFixed(2)} km`,
-      sub: `F(R) awal: ${result?.initialEval?.objectiveValue?.toFixed(2) ?? '0.00'}`,
+      title: 'Total Jarak (Awal → Optimasi)',
+      value: `${optimizedDistance.toFixed(1)} km`,
+      sub: `Awal ${initialDistance.toFixed(1)} km (hemat ${distanceSavedKm.toFixed(
+        1
+      )} km / ${distanceSavedPercent.toFixed(1)}%)`,
       icon: Route,
       accent: 'bg-slate-100 text-slate-700 border-slate-200',
     },
     {
-      title: 'Jarak Rute Optimasi',
-      value: `${optimizedDistance.toFixed(2)} km`,
-      sub: `F(R) optimasi: ${result?.bestEval?.objectiveValue?.toFixed(2) ?? '0.00'}`,
-      icon: Navigation,
+      title: 'Estimasi Waktu Perjalanan',
+      value: formatDuration(optimizedDurationMin),
+      sub: `Awal ${formatDuration(initialDurationMin)} (hemat ${formatDuration(
+        timeSavedMin
+      )} / ${timeSavedPercent.toFixed(1)}%)`,
+      icon: Clock,
       accent: 'bg-sky-100 text-[#0b2545] border-sky-300',
     },
     {
-      title: 'Penghematan Jarak',
-      value: `${distanceSavedPercent.toFixed(2)}%`,
-      sub: `Hemat ${distanceSavedKm.toFixed(2)} km per trayek`,
+      title: 'Peningkatan Efisiensi SA',
+      value: `${overallEfficiencyPercent.toFixed(2)}%`,
+      sub: `F(R): ${(result?.initialEval?.objectiveValue ?? 100).toFixed(
+        1
+      )} → ${(result?.bestEval?.objectiveValue ?? 100).toFixed(1)}`,
       icon: TrendingDown,
       accent: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     },
@@ -78,6 +105,40 @@ export default function Dashboard({
 
   return (
     <div className="space-y-6">
+      {/* Top Active Route + Simulation Banner */}
+      <div className="flex flex-col gap-3 rounded-2xl border border-sky-200 bg-white p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-3">
+          <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0b2545] text-sky-300">
+            <Info className="h-4 w-4" />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                {DATA_SIMULATION_NOTICE.badge}
+              </span>
+              <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-[10px] font-bold text-blue-900">
+                {sourceBadge}
+              </span>
+              <span className="text-xs font-bold text-[#0b2545]">
+                {routeTitle || 'Koridor AKAP Indonesia'}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              {DATA_SIMULATION_NOTICE.description}
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('search')}
+          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-sky-500 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-sky-600"
+        >
+          <Search className="h-3.5 w-3.5" />
+          Cari / Ganti Rute Kota
+        </button>
+      </div>
+
       {/* Stat Cards Grid */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
         {statCards.map((card) => {
@@ -88,11 +149,11 @@ export default function Dashboard({
               className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs transition hover:border-sky-300 hover:shadow-md"
             >
               <div className="flex items-start justify-between gap-3">
-                <div>
+                <div className="min-w-0">
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                     {card.title}
                   </p>
-                  <p className="mt-2 text-2xl font-extrabold text-[#0b2545]">
+                  <p className="mt-2 truncate text-xl font-extrabold text-[#0b2545] sm:text-2xl">
                     {card.value}
                   </p>
                 </div>
@@ -110,27 +171,31 @@ export default function Dashboard({
         })}
       </div>
 
-      {/* Main Chart + Summary Panel */}
+      {/* Charts + Snapshot Panel */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Passenger Distribution Chart */}
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-2">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-base font-bold text-[#0b2545]">
-                Grafik Distribusi Penumpang Halte
+                Distribusi Penumpang Terminal &amp; Pemberhentian
               </h3>
               <p className="text-xs text-slate-500">
-                Distribusi beban penumpang yang menjadi bobot pada fungsi objektif Simulated Annealing
+                Data simulasi jumlah penumpang yang dibobotkan sebesar 40% dalam fungsi objektif Simulated Annealing
               </p>
             </div>
             <div className="flex items-center gap-3 text-xs">
               <span className="inline-flex items-center gap-1.5 font-medium text-slate-600">
-                <span className="h-2.5 w-2.5 rounded-xs bg-[#0b2545]" />
-                Terminal
+                <span className="h-2.5 w-2.5 rounded-xs bg-[#059669]" />
+                Asal
               </span>
               <span className="inline-flex items-center gap-1.5 font-medium text-slate-600">
                 <span className="h-2.5 w-2.5 rounded-xs bg-[#0ea5e9]" />
-                Halte Antara
+                Antara
+              </span>
+              <span className="inline-flex items-center gap-1.5 font-medium text-slate-600">
+                <span className="h-2.5 w-2.5 rounded-xs bg-[#0b2545]" />
+                Tujuan
               </span>
             </div>
           </div>
@@ -138,7 +203,7 @@ export default function Dashboard({
             stops={stops}
             startId={startId}
             endId={endId}
-            height={300}
+            height={280}
           />
         </div>
 
@@ -152,35 +217,47 @@ export default function Dashboard({
               {result && (
                 <span className="inline-flex items-center gap-1 text-xs text-sky-200">
                   <Clock className="h-3.5 w-3.5" />
-                  {result.executionTimeMs.toFixed(1)} ms
+                  {(result.executionTimeMs ?? 0).toFixed(1)} ms
                 </span>
               )}
             </div>
 
             <h3 className="mt-4 text-lg font-bold text-white">
-              Fungsi Objektif F(R)
+              Fungsi Objektif Ternormalisasi
             </h3>
-            <p className="mt-1 font-mono text-xs text-sky-200">
-              F(R) = D(R) + λ × Σ(Pi × Ci(R))
+            <p className="mt-1 font-mono text-[11px] text-sky-200">
+              F(R) = 30% Jarak + 30% Waktu + 40% Penumpang
             </p>
 
-            <div className="mt-5 space-y-3 rounded-xl bg-white/10 p-4 backdrop-blur-xs">
+            <div className="mt-4 space-y-2.5 rounded-xl bg-white/10 p-4 backdrop-blur-xs">
               <div className="flex items-center justify-between text-xs">
-                <span className="text-sky-100/80">Nilai Objektif Awal</span>
+                <span className="text-sky-100/80">Skor Objektif Awal</span>
                 <span className="font-bold text-white">
                   {result?.initialEval?.objectiveValue?.toFixed(2) ?? '-'}
                 </span>
               </div>
               <div className="flex items-center justify-between text-xs">
-                <span className="text-sky-100/80">Nilai Objektif Optimasi</span>
+                <span className="text-sky-100/80">Skor Objektif Optimasi</span>
                 <span className="font-bold text-sky-300">
                   {result?.bestEval?.objectiveValue?.toFixed(2) ?? '-'}
                 </span>
               </div>
-              <div className="border-t border-white/15 pt-2.5 flex items-center justify-between text-xs">
-                <span className="text-sky-100/80">Reduksi Fungsi Objektif</span>
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-sky-100/80">Efisiensi Jarak</span>
+                <span className="font-bold text-sky-200">
+                  -{distanceSavedPercent.toFixed(2)}%
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-sky-100/80">Efisiensi Waktu</span>
+                <span className="font-bold text-sky-200">
+                  -{timeSavedPercent.toFixed(2)}%
+                </span>
+              </div>
+              <div className="flex items-center justify-between border-t border-white/15 pt-2.5 text-xs">
+                <span className="text-sky-100/80">Peningkatan Efisiensi Total</span>
                 <span className="font-bold text-emerald-300">
-                  {result?.objectiveSavedPercent?.toFixed(2) ?? '0.00'}%
+                  +{overallEfficiencyPercent.toFixed(2)}%
                 </span>
               </div>
             </div>
@@ -207,73 +284,101 @@ export default function Dashboard({
         </div>
       </div>
 
-      {/* Route Sequence Quick Comparison */}
+      {/* Multi-metric Bar Comparison + Route Sequence */}
       {result && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <div>
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs xl:col-span-5">
+            <div className="mb-3">
               <h3 className="text-base font-bold text-[#0b2545]">
-                Perbandingan Urutan Halte Trayek
+                Grafik Perbandingan Efisiensi
               </h3>
               <p className="text-xs text-slate-500">
-                Terminal awal dan terminal akhir tetap terkunci; halte antara dioptimasi berdasarkan jarak &amp; penumpang
+                Perbandingan jarak, waktu, beban penumpang, dan objektif (Rute awal = 100%)
               </p>
             </div>
-            <button
-              type="button"
-              onClick={onRunOptimization}
-              className="text-xs font-semibold text-blue-700 hover:text-blue-900 hover:underline"
-            >
-              Jalankan Ulang Optimasi →
-            </button>
+            <DistanceComparisonChart result={result} height={250} />
           </div>
 
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-              <div className="mb-2.5 flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                  Rute Sebelum Optimasi
-                </span>
-                <span className="rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-bold text-slate-700">
-                  {result.initialEval.totalDistance.toFixed(2)} km
-                </span>
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs xl:col-span-7">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-[#0b2545]">
+                  Perbandingan Rute Awal vs Rute Optimasi
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Kota asal &amp; tujuan tetap terkunci; pemberhentian antara diurutkan ulang
+                </p>
               </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {result.initialRoute.map((stop, idx) => (
-                  <React.Fragment key={stop.id}>
-                    <span className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700">
-                      <span className="font-bold text-slate-400">{idx + 1}.</span>
-                      {stop.name}
-                    </span>
-                    {idx < result.initialRoute.length - 1 && (
-                      <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
-                    )}
-                  </React.Fragment>
-                ))}
-              </div>
+              <button
+                type="button"
+                onClick={onRunOptimization}
+                className="text-xs font-semibold text-blue-700 hover:text-blue-900 hover:underline"
+              >
+                Jalankan Ulang SA →
+              </button>
             </div>
 
-            <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-4">
-              <div className="mb-2.5 flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-blue-900">
-                  Rute Setelah Optimasi (Simulated Annealing)
-                </span>
-                <span className="rounded-full bg-blue-700 px-2.5 py-0.5 text-xs font-bold text-white">
-                  {result.bestEval.totalDistance.toFixed(2)} km
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {result.bestRoute.map((stop, idx) => (
-                  <React.Fragment key={stop.id}>
-                    <span className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-white px-2.5 py-1 text-xs font-semibold text-[#0b2545]">
-                      <span className="font-bold text-sky-600">{idx + 1}.</span>
-                      {stop.name}
+            <div className="space-y-4">
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                    Rute Awal
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-bold text-slate-700">
+                      {initialDistance.toFixed(1)} km
                     </span>
-                    {idx < result.bestRoute.length - 1 && (
-                      <ArrowRight className="h-3.5 w-3.5 text-sky-500" />
-                    )}
-                  </React.Fragment>
-                ))}
+                    <span className="rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-bold text-slate-700">
+                      {formatDuration(initialDurationMin)}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {result.initialRoute.map((stop, idx) => (
+                    <React.Fragment key={stop.id}>
+                      <span className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700">
+                        <span className="font-bold text-slate-400">
+                          {idx + 1}.
+                        </span>
+                        {stop.city || stop.name}
+                      </span>
+                      {idx < result.initialRoute.length - 1 && (
+                        <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
+                      )}
+                    </React.Fragment>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-4">
+                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-blue-900">
+                    Rute Hasil Optimasi (Simulated Annealing)
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-full bg-blue-700 px-2.5 py-0.5 text-xs font-bold text-white">
+                      {optimizedDistance.toFixed(1)} km
+                    </span>
+                    <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-bold text-white">
+                      {formatDuration(optimizedDurationMin)}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {result.bestRoute.map((stop, idx) => (
+                    <React.Fragment key={stop.id}>
+                      <span className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-white px-2.5 py-1 text-xs font-semibold text-[#0b2545]">
+                        <span className="font-bold text-sky-600">
+                          {idx + 1}.
+                        </span>
+                        {stop.city || stop.name}
+                      </span>
+                      {idx < result.bestRoute.length - 1 && (
+                        <ArrowRight className="h-3.5 w-3.5 text-sky-500" />
+                      )}
+                    </React.Fragment>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
@@ -282,4 +387,3 @@ export default function Dashboard({
     </div>
   );
 }
-

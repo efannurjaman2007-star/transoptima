@@ -1,8 +1,9 @@
 const STORAGE_KEYS = {
-  STOPS: 'transoptima_stops_v1',
-  TERMINALS: 'transoptima_terminals_v1',
-  SA_PARAMS: 'transoptima_sa_params_v1',
-  LAST_RESULT: 'transoptima_last_result_v1',
+  STOPS: 'transoptima_stops_v2',
+  TERMINALS: 'transoptima_terminals_v2',
+  SA_PARAMS: 'transoptima_sa_params_v2',
+  LAST_RESULT: 'transoptima_last_result_v2',
+  ROUTE_META: 'transoptima_route_meta_v2',
 };
 
 export function loadFromStorage(key, fallbackValue) {
@@ -32,4 +33,3 @@ export function clearTransoptimaStorage() {
 }
 
 export { STORAGE_KEYS };
-

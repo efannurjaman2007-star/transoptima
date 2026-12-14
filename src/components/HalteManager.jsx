@@ -13,10 +13,13 @@ import {
   Check,
   AlertCircle,
 } from 'lucide-react';
+import { isWithinIndonesiaBounds } from '../utils/routeDataProvider';
 
 const EMPTY_FORM = {
   name: '',
-  passengers: 80,
+  city: '',
+  province: '',
+  passengers: 85,
   lat: -6.9147,
   lng: 107.6098,
   address: '',
@@ -31,6 +34,7 @@ export default function HalteManager({
   onDeleteStop,
   onChangeTerminals,
   onResetDefaults,
+  onLoadClassicBandung,
   onExportStops,
 }) {
   const [searchQuery, setSearchQuery] = useState('');
@@ -44,6 +48,8 @@ export default function HalteManager({
     if (!q) return true;
     return (
       stop.name.toLowerCase().includes(q) ||
+      (stop.city || '').toLowerCase().includes(q) ||
+      (stop.province || '').toLowerCase().includes(q) ||
       (stop.address || '').toLowerCase().includes(q)
     );
   });
@@ -59,6 +65,8 @@ export default function HalteManager({
     setEditingId(stop.id);
     setFormData({
       name: stop.name,
+      city: stop.city || '',
+      province: stop.province || '',
       passengers: stop.passengers,
       lat: stop.lat,
       lng: stop.lng,
@@ -76,7 +84,7 @@ export default function HalteManager({
     const lng = Number(formData.lng);
 
     if (!trimmedName) {
-      setFormError('Nama halte wajib diisi.');
+      setFormError('Nama terminal / pemberhentian wajib diisi.');
       return;
     }
     if (Number.isNaN(passengers) || passengers < 0) {
@@ -91,13 +99,22 @@ export default function HalteManager({
       setFormError('Longitude harus berada di antara -180 hingga 180.');
       return;
     }
+    if (!isWithinIndonesiaBounds(lat, lng)) {
+      setFormError(
+        'Koordinat harus berada di wilayah Indonesia (Latitude -11.5 s/d 6.5, Longitude 94.5 s/d 141.5).'
+      );
+      return;
+    }
 
     const payload = {
       name: trimmedName,
+      city: formData.city.trim(),
+      province: formData.province.trim(),
       passengers: Math.round(passengers),
       lat: Number(lat.toFixed(6)),
       lng: Number(lng.toFixed(6)),
       address: formData.address.trim(),
+      isSimulated: true,
     };
 
     if (editingId) {
@@ -120,7 +137,7 @@ export default function HalteManager({
         <div className="lg:col-span-4">
           <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-600">
             <Flag className="h-3.5 w-3.5 text-emerald-600" />
-            Terminal Awal (Titik Mulai)
+            Terminal Asal (Titik Mulai)
           </label>
           <select
             value={startId}
@@ -137,6 +154,7 @@ export default function HalteManager({
                 value={stop.id}
                 disabled={stop.id === endId}
               >
+                {stop.city ? `${stop.city} — ` : ''}
                 {stop.name}
               </option>
             ))}
@@ -146,7 +164,7 @@ export default function HalteManager({
         <div className="lg:col-span-4">
           <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-600">
             <Flag className="h-3.5 w-3.5 text-blue-700" />
-            Terminal Akhir (Titik Tujuan)
+            Terminal Tujuan (Titik Akhir)
           </label>
           <select
             value={endId}
@@ -163,6 +181,7 @@ export default function HalteManager({
                 value={stop.id}
                 disabled={stop.id === startId}
               >
+                {stop.city ? `${stop.city} — ` : ''}
                 {stop.name}
               </option>
             ))}
@@ -173,18 +192,27 @@ export default function HalteManager({
           <button
             type="button"
             onClick={onResetDefaults}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
           >
             <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
-            Reset 8 Halte Bandung
+            Reset Trans-Jawa
           </button>
+          {onLoadClassicBandung && (
+            <button
+              type="button"
+              onClick={onLoadClassicBandung}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-sky-50"
+            >
+              Mode Bandung
+            </button>
+          )}
           <button
             type="button"
             onClick={openAddModal}
             className="inline-flex items-center gap-1.5 rounded-xl bg-[#0b2545] px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-blue-900"
           >
             <Plus className="h-4 w-4 text-sky-300" />
-            Tambah Halte
+            Tambah Titik
           </button>
         </div>
       </div>
@@ -194,10 +222,10 @@ export default function HalteManager({
         <div className="flex flex-col gap-3 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h3 className="text-base font-bold text-[#0b2545]">
-              Manajemen Data Halte &amp; Penumpang
+              Manajemen Data Terminal, Pemberhentian &amp; Penumpang (Simulasi)
             </h3>
             <p className="text-xs text-slate-500">
-              Ubah jumlah penumpang secara langsung atau edit koordinat latitude/longitude halte. Data tersimpan otomatis di LocalStorage.
+              Ubah estimasi jumlah penumpang secara langsung atau edit koordinat titik di seluruh Indonesia. Data tersimpan otomatis di LocalStorage.
             </p>
           </div>
 
@@ -208,7 +236,7 @@ export default function HalteManager({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari halte..."
+                placeholder="Cari kota atau terminal..."
                 className="w-48 rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs font-medium text-slate-700 focus:border-sky-500 focus:bg-white focus:outline-none sm:w-56"
               />
             </div>
@@ -224,15 +252,15 @@ export default function HalteManager({
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[780px] text-left text-sm">
+          <table className="w-full min-w-[820px] text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-bold uppercase tracking-wider text-slate-500">
                 <th className="px-5 py-3.5">No</th>
-                <th className="px-5 py-3.5">Nama Halte</th>
+                <th className="px-5 py-3.5">Nama Terminal / Pemberhentian</th>
+                <th className="px-5 py-3.5">Kota &amp; Provinsi</th>
                 <th className="px-5 py-3.5">Peran</th>
-                <th className="px-5 py-3.5">Jumlah Penumpang</th>
-                <th className="px-5 py-3.5">Latitude</th>
-                <th className="px-5 py-3.5">Longitude</th>
+                <th className="px-5 py-3.5">Penumpang (Simulasi)</th>
+                <th className="px-5 py-3.5">Koordinat</th>
                 <th className="px-5 py-3.5 text-right">Aksi</th>
               </tr>
             </thead>
@@ -253,23 +281,31 @@ export default function HalteManager({
                     <td className="px-5 py-3.5">
                       <div className="font-bold text-[#0b2545]">{stop.name}</div>
                       {stop.address && (
-                        <div className="mt-0.5 text-xs text-slate-500">
+                        <div className="mt-0.5 max-w-xs truncate text-xs text-slate-500">
                           {stop.address}
                         </div>
                       )}
                     </td>
+                    <td className="px-5 py-3.5 text-xs">
+                      <div className="font-semibold text-slate-700">
+                        {stop.city || '-'}
+                      </div>
+                      <div className="text-slate-500">
+                        {stop.province || 'Indonesia'}
+                      </div>
+                    </td>
                     <td className="px-5 py-3.5">
                       {isStart ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800">
-                          Terminal Awal
+                          Terminal Asal
                         </span>
                       ) : isEnd ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-blue-900 px-2.5 py-1 text-xs font-bold text-white">
-                          Terminal Akhir
+                          Terminal Tujuan
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2.5 py-1 text-xs font-semibold text-sky-800">
-                          Halte Antara
+                          Antara
                         </span>
                       )}
                     </td>
@@ -290,10 +326,7 @@ export default function HalteManager({
                       </div>
                     </td>
                     <td className="px-5 py-3.5 font-mono text-xs text-slate-600">
-                      {Number(stop.lat).toFixed(4)}
-                    </td>
-                    <td className="px-5 py-3.5 font-mono text-xs text-slate-600">
-                      {Number(stop.lng).toFixed(4)}
+                      {Number(stop.lat).toFixed(4)}, {Number(stop.lng).toFixed(4)}
                     </td>
                     <td className="px-5 py-3.5">
                       <div className="flex items-center justify-end gap-1.5">
@@ -301,7 +334,7 @@ export default function HalteManager({
                           type="button"
                           onClick={() => openEditModal(stop)}
                           className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-sky-300 hover:bg-sky-50 hover:text-blue-900"
-                          title="Edit halte"
+                          title="Edit titik pemberhentian"
                         >
                           <Pencil className="h-3.5 w-3.5" />
                           Edit
@@ -312,10 +345,10 @@ export default function HalteManager({
                           onClick={() => onDeleteStop(stop.id)}
                           title={
                             isStart || isEnd
-                              ? 'Ubah pilihan terminal awal/akhir terlebih dahulu sebelum menghapus'
+                              ? 'Ubah pilihan terminal asal/tujuan terlebih dahulu sebelum menghapus'
                               : stops.length <= 3
-                              ? 'Minimal 3 halte diperlukan untuk optimasi'
-                              : 'Hapus halte'
+                              ? 'Minimal 3 titik diperlukan untuk optimasi urutan'
+                              : 'Hapus titik'
                           }
                           className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-40"
                         >
@@ -334,7 +367,7 @@ export default function HalteManager({
                     colSpan={7}
                     className="px-5 py-10 text-center text-sm text-slate-500"
                   >
-                    Tidak ada halte yang cocok dengan pencarian &ldquo;{searchQuery}&rdquo;.
+                    Tidak ada terminal/pemberhentian yang cocok dengan pencarian &ldquo;{searchQuery}&rdquo;.
                   </td>
                 </tr>
               )}
@@ -354,10 +387,12 @@ export default function HalteManager({
                 </div>
                 <div>
                   <h4 className="text-base font-bold text-[#0b2545]">
-                    {editingId ? 'Edit Data Halte' : 'Tambah Halte Baru'}
+                    {editingId
+                      ? 'Edit Terminal / Pemberhentian'
+                      : 'Tambah Titik Pemberhentian Baru'}
                   </h4>
                   <p className="text-xs text-slate-500">
-                    Masukkan informasi halte &amp; koordinat wilayah Bandung
+                    Masukkan informasi terminal &amp; koordinat di wilayah Indonesia
                   </p>
                 </div>
               </div>
@@ -380,7 +415,7 @@ export default function HalteManager({
 
               <div>
                 <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                  Nama Halte / Terminal
+                  Nama Terminal / Pemberhentian
                 </label>
                 <input
                   type="text"
@@ -388,10 +423,44 @@ export default function HalteManager({
                   onChange={(e) =>
                     setFormData((prev) => ({ ...prev, name: e.target.value }))
                   }
-                  placeholder="Contoh: Halte Buah Batu"
+                  placeholder="Contoh: Terminal Tirtonadi Solo"
                   className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:border-sky-500 focus:outline-none"
                   required
                 />
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                    Kota / Kabupaten
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.city}
+                    onChange={(e) =>
+                      setFormData((prev) => ({ ...prev, city: e.target.value }))
+                    }
+                    placeholder="Contoh: Surakarta"
+                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:border-sky-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                    Provinsi
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.province}
+                    onChange={(e) =>
+                      setFormData((prev) => ({
+                        ...prev,
+                        province: e.target.value,
+                      }))
+                    }
+                    placeholder="Contoh: Jawa Tengah"
+                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:border-sky-500 focus:outline-none"
+                  />
+                </div>
               </div>
 
               <div>
@@ -404,14 +473,14 @@ export default function HalteManager({
                   onChange={(e) =>
                     setFormData((prev) => ({ ...prev, address: e.target.value }))
                   }
-                  placeholder="Contoh: Jl. Buah Batu, Bandung"
+                  placeholder="Contoh: Jl. Ahmad Yani No. 262, Banjarsari"
                   className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:border-sky-500 focus:outline-none"
                 />
               </div>
 
               <div>
                 <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                  Jumlah Penumpang
+                  Jumlah Penumpang (Simulasi)
                 </label>
                 <input
                   type="number"
@@ -462,7 +531,7 @@ export default function HalteManager({
               </div>
 
               <p className="text-[11px] text-slate-500">
-                Referensi koordinat Kota Bandung: Latitude sekitar <code className="font-mono">-6.95</code> s/d <code className="font-mono">-6.86</code>, Longitude sekitar <code className="font-mono">107.57</code> s/d <code className="font-mono">107.68</code>.
+                Batas koordinat wilayah Indonesia: Latitude <code className="font-mono">-11.5</code> s/d <code className="font-mono">6.5</code>, Longitude <code className="font-mono">94.5</code> s/d <code className="font-mono">141.5</code>.
               </p>
 
               <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
@@ -478,7 +547,7 @@ export default function HalteManager({
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#0b2545] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-900"
                 >
                   <Check className="h-4 w-4 text-sky-300" />
-                  {editingId ? 'Simpan Perubahan' : 'Tambahkan Halte'}
+                  {editingId ? 'Simpan Perubahan' : 'Tambahkan Titik'}
                 </button>
               </div>
             </form>
@@ -488,4 +557,3 @@ export default function HalteManager({
     </div>
   );
 }
-

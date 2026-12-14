@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   LayoutDashboard,
+  Search,
   MapPin,
   Map as MapIcon,
   BarChart3,
@@ -12,8 +13,9 @@ import {
 
 const NAV_ITEMS = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'halte', label: 'Data Halte', icon: MapPin },
-  { id: 'map', label: 'Visualisasi Peta', icon: MapIcon },
+  { id: 'search', label: 'Pencarian Rute AKAP', icon: Search },
+  { id: 'halte', label: 'Terminal & Pemberhentian', icon: MapPin },
+  { id: 'map', label: 'Peta Rute Indonesia', icon: MapIcon },
   { id: 'results', label: 'Hasil & Grafik SA', icon: BarChart3 },
 ];
 
@@ -26,7 +28,13 @@ export default function Sidebar({
   onRunOptimization,
   isOptimizing,
   stopsCount,
+  routeTitle,
 }) {
+  const wD = Number(saParams.weightDistance ?? 0.3);
+  const wT = Number(saParams.weightTime ?? 0.3);
+  const wP = Number(saParams.weightPassenger ?? 0.4);
+  const wSum = wD + wT + wP || 1;
+
   return (
     <>
       {/* Mobile backdrop */}
@@ -53,7 +61,7 @@ export default function Sidebar({
                 TRANS<span className="text-sky-400">OPTIMA</span>
               </h1>
               <p className="text-[11px] font-medium text-sky-200/80">
-                Simulated Annealing Router
+                AKAP Indonesia SA Router
               </p>
             </div>
           </div>
@@ -91,11 +99,11 @@ export default function Sidebar({
               >
                 <span className="flex items-center gap-3">
                   <Icon
-                    className={`h-5 w-5 ${
+                    className={`h-5 w-5 shrink-0 ${
                       isActive ? 'text-white' : 'text-sky-300'
                     }`}
                   />
-                  {item.label}
+                  <span className="truncate">{item.label}</span>
                 </span>
                 {item.id === 'halte' && (
                   <span
@@ -132,22 +140,30 @@ export default function Sidebar({
                 </span>
               </div>
               <div className="flex justify-between">
-                <span>Min Temp (Tmin)</span>
-                <span className="font-semibold text-white">
-                  {saParams.minTemperature}
-                </span>
-              </div>
-              <div className="flex justify-between">
                 <span>Max Iterations</span>
                 <span className="font-semibold text-white">
                   {saParams.maxIterations}
                 </span>
               </div>
-              <div className="flex justify-between">
-                <span>Bobot Penumpang (λ)</span>
-                <span className="font-semibold text-sky-300">
-                  {saParams.lambda}
-                </span>
+              <div className="border-t border-sky-400/15 pt-1.5">
+                <div className="flex justify-between">
+                  <span>Bobot Jarak</span>
+                  <span className="font-semibold text-sky-300">
+                    {Math.round((wD / wSum) * 100)}%
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Bobot Waktu</span>
+                  <span className="font-semibold text-sky-300">
+                    {Math.round((wT / wSum) * 100)}%
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Bobot Penumpang</span>
+                  <span className="font-semibold text-emerald-300">
+                    {Math.round((wP / wSum) * 100)}%
+                  </span>
+                </div>
               </div>
             </div>
           </div>
@@ -157,7 +173,7 @@ export default function Sidebar({
         <div className="border-t border-sky-400/20 p-4">
           <button
             type="button"
-            disabled={isOptimizing || stopsCount < 3}
+            disabled={isOptimizing || stopsCount < 2}
             onClick={() => {
               onRunOptimization();
               onClose();
@@ -167,12 +183,11 @@ export default function Sidebar({
             <Play className="h-4 w-4 fill-current" />
             {isOptimizing ? 'Mengoptimasi...' : 'Jalankan Optimasi'}
           </button>
-          <p className="mt-2.5 text-center text-[11px] text-sky-200/60">
-            Wilayah Studi: Kota Bandung
+          <p className="mt-2.5 truncate text-center text-[11px] text-sky-200/70">
+            {routeTitle || 'Cakupan: Seluruh Indonesia'}
           </p>
         </div>
       </aside>
     </>
   );
 }
-

@@ -1,19 +1,39 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { DEFAULT_STOPS, DEFAULT_TERMINALS } from './data/defaultStops';
 import {
-  DEFAULT_SA_PARAMS,
-  DEFAULT_STOPS,
-  DEFAULT_TERMINALS,
-} from './data/defaultStops';
+  AKAP_CORRIDOR_PRESETS,
+  DEFAULT_AKAP_SA_PARAMS,
+  INDONESIA_HUBS,
+} from './data/indonesiaTransitData';
 import { runSimulatedAnnealing } from './utils/simulatedAnnealing';
+import { fetchOsrmMatrix, formatDuration } from './utils/osrm';
 import { exportOptimizationToCsv, exportStopsToCsv } from './utils/exportCsv';
 import { loadFromStorage, saveToStorage, STORAGE_KEYS } from './utils/storage';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import Dashboard from './components/Dashboard';
+import RouteSearchPanel from './components/RouteSearchPanel';
 import HalteManager from './components/HalteManager';
 import RouteMap from './components/RouteMap';
 import OptimizationResults from './components/OptimizationResults';
 import { CheckCircle2 } from 'lucide-react';
+
+function buildDefaultAkapState() {
+  const preset = AKAP_CORRIDOR_PRESETS[0];
+  const stops = preset.stopIds
+    .map((id) => INDONESIA_HUBS.find((h) => h.id === id))
+    .filter(Boolean)
+    .map((s) => ({ ...s }));
+
+  return {
+    stops,
+    terminals: {
+      startId: preset.startId,
+      endId: preset.endId,
+    },
+    routeTitle: preset.name,
+  };
+}
 
 function reconcileTerminals(stopsList, currentTerminals) {
   if (!stopsList || stopsList.length === 0) {
@@ -36,36 +56,44 @@ function reconcileTerminals(stopsList, currentTerminals) {
 }
 
 export default function App() {
+  const defaultAkap = buildDefaultAkapState();
+
   const [stops, setStops] = useState(() =>
-    loadFromStorage(STORAGE_KEYS.STOPS, DEFAULT_STOPS)
+    loadFromStorage(STORAGE_KEYS.STOPS, defaultAkap.stops)
   );
   const [terminals, setTerminals] = useState(() => {
-    const savedStops = loadFromStorage(STORAGE_KEYS.STOPS, DEFAULT_STOPS);
+    const savedStops = loadFromStorage(STORAGE_KEYS.STOPS, defaultAkap.stops);
     const savedTerminals = loadFromStorage(
       STORAGE_KEYS.TERMINALS,
-      DEFAULT_TERMINALS
+      defaultAkap.terminals
     );
     return reconcileTerminals(savedStops, savedTerminals);
   });
-  const [saParams, setSaParams] = useState(() =>
-    loadFromStorage(STORAGE_KEYS.SA_PARAMS, DEFAULT_SA_PARAMS)
+  const [routeTitle, setRouteTitle] = useState(() =>
+    loadFromStorage(STORAGE_KEYS.ROUTE_META, defaultAkap.routeTitle)
   );
+  const [saParams, setSaParams] = useState(() => ({
+    ...DEFAULT_AKAP_SA_PARAMS,
+    ...loadFromStorage(STORAGE_KEYS.SA_PARAMS, DEFAULT_AKAP_SA_PARAMS),
+  }));
+
   const [result, setResult] = useState(() => {
     const saved = loadFromStorage(STORAGE_KEYS.LAST_RESULT, null);
     if (saved) return saved;
-    const initStops = loadFromStorage(STORAGE_KEYS.STOPS, DEFAULT_STOPS);
+    const initStops = loadFromStorage(STORAGE_KEYS.STOPS, defaultAkap.stops);
     const initTerminals = reconcileTerminals(
       initStops,
-      loadFromStorage(STORAGE_KEYS.TERMINALS, DEFAULT_TERMINALS)
+      loadFromStorage(STORAGE_KEYS.TERMINALS, defaultAkap.terminals)
     );
-    const initParams = loadFromStorage(
-      STORAGE_KEYS.SA_PARAMS,
-      DEFAULT_SA_PARAMS
-    );
+    const initParams = {
+      ...DEFAULT_AKAP_SA_PARAMS,
+      ...loadFromStorage(STORAGE_KEYS.SA_PARAMS, DEFAULT_AKAP_SA_PARAMS),
+    };
     return runSimulatedAnnealing(initStops, {
       ...initParams,
       startId: initTerminals.startId,
       endId: initTerminals.endId,
+      routeSource: 'fallback',
     });
   });
 
@@ -74,6 +102,8 @@ export default function App() {
   const [isOptimizing, setIsOptimizing] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
 
+  const optimizationRunIdRef = useRef(0);
+
   useEffect(() => {
     saveToStorage(STORAGE_KEYS.STOPS, stops);
   }, [stops]);
@@ -81,6 +111,10 @@ export default function App() {
   useEffect(() => {
     saveToStorage(STORAGE_KEYS.TERMINALS, terminals);
   }, [terminals]);
+
+  useEffect(() => {
+    saveToStorage(STORAGE_KEYS.ROUTE_META, routeTitle);
+  }, [routeTitle]);
 
   useEffect(() => {
     saveToStorage(STORAGE_KEYS.SA_PARAMS, saParams);
@@ -96,43 +130,71 @@ export default function App() {
     setToastMessage(msg);
     setTimeout(() => {
       setToastMessage((curr) => (curr === msg ? '' : curr));
-    }, 3200);
+    }, 3800);
   };
 
-  const executeOptimization = (
+  const executeOptimization = async (
     targetStops = stops,
     targetTerminals = terminals,
     targetParams = saParams,
     silent = false
   ) => {
-    if (targetStops.length < 3) return;
+    if (!Array.isArray(targetStops) || targetStops.length < 2) return;
+
+    const runId = optimizationRunIdRef.current + 1;
+    optimizationRunIdRef.current = runId;
     setIsOptimizing(true);
 
-    // Defer slightly to allow React to render loading state cleanly
-    setTimeout(() => {
+    try {
+      const osrmData = await fetchOsrmMatrix(targetStops, {
+        roadFactor: targetParams.roadFactor ?? 1.25,
+        avgBusSpeedKmh: targetParams.avgBusSpeedKmh ?? 58,
+      });
+
+      if (optimizationRunIdRef.current !== runId) return;
+
       const saResult = runSimulatedAnnealing(targetStops, {
         ...targetParams,
         startId: targetTerminals.startId,
         endId: targetTerminals.endId,
+        distanceMatrix: osrmData.distanceMatrix,
+        durationMatrix: osrmData.durationMatrix,
+        stopIndexMap: osrmData.stopIndexMap,
+        routeSource: osrmData.source,
       });
+
       setResult(saResult);
-      setIsOptimizing(false);
+
       if (!silent) {
         showToast(
-          `Optimasi selesai: jarak ${saResult.bestEval.totalDistance.toFixed(
-            2
-          )} km (hemat ${saResult.distanceSavedPercent.toFixed(2)}%)`
+          `Optimasi selesai: ${saResult.bestEval.totalDistance.toFixed(
+            1
+          )} km • ${formatDuration(
+            saResult.bestEval.totalDurationMin
+          )} (efisiensi +${saResult.objectiveSavedPercent.toFixed(2)}%)`
         );
       }
-    }, 30);
+    } finally {
+      if (optimizationRunIdRef.current === runId) {
+        setIsOptimizing(false);
+      }
+    }
   };
+
+  // Sinkronkan matriks OSRM pada load awal bila hasil sebelumnya masih fallback
+  useEffect(() => {
+    if (!result || result.routeSource === 'fallback') {
+      executeOptimization(stops, terminals, saParams, true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleAddStop = (newStopData) => {
     const newStop = {
       ...newStopData,
       id: `halte-${Date.now()}`,
+      isSimulated: true,
     };
-    // Insert new intermediate stop before end terminal
     const endIdx = stops.findIndex((s) => s.id === terminals.endId);
     const updatedStops =
       endIdx > 0
@@ -141,7 +203,7 @@ export default function App() {
 
     setStops(updatedStops);
     executeOptimization(updatedStops, terminals, saParams, true);
-    showToast(`Halte "${newStop.name}" berhasil ditambahkan.`);
+    showToast(`Titik "${newStop.name}" berhasil ditambahkan.`);
   };
 
   const handleUpdateStop = (stopId, updatedData) => {
@@ -161,7 +223,7 @@ export default function App() {
     setTerminals(nextTerminals);
     executeOptimization(updatedStops, nextTerminals, saParams, true);
     if (target) {
-      showToast(`Halte "${target.name}" berhasil dihapus.`);
+      showToast(`Titik "${target.name}" berhasil dihapus.`);
     }
   };
 
@@ -169,20 +231,77 @@ export default function App() {
     const nextTerminals = { startId, endId };
     setTerminals(nextTerminals);
     executeOptimization(stops, nextTerminals, saParams, true);
-    showToast('Terminal awal/akhir diperbarui & rute dioptimasi ulang.');
+    showToast('Terminal asal/tujuan diperbarui & rute dioptimasi ulang.');
   };
 
   const handleResetDefaults = () => {
-    setStops(DEFAULT_STOPS);
-    setTerminals(DEFAULT_TERMINALS);
-    setSaParams(DEFAULT_SA_PARAMS);
+    const akapDefault = buildDefaultAkapState();
+    setStops(akapDefault.stops);
+    setTerminals(akapDefault.terminals);
+    setRouteTitle(akapDefault.routeTitle);
+    setSaParams(DEFAULT_AKAP_SA_PARAMS);
     executeOptimization(
-      DEFAULT_STOPS,
-      DEFAULT_TERMINALS,
-      DEFAULT_SA_PARAMS,
-      true
+      akapDefault.stops,
+      akapDefault.terminals,
+      DEFAULT_AKAP_SA_PARAMS,
+      false
     );
-    showToast('8 data halte default Bandung berhasil dipulihkan.');
+  };
+
+  const handleLoadClassicBandung = () => {
+    const bandungStops = DEFAULT_STOPS.map((s) => ({
+      ...s,
+      city: 'Bandung',
+      province: 'Jawa Barat',
+      island: 'Jawa',
+      isSimulated: true,
+    }));
+    const bandungParams = {
+      ...DEFAULT_AKAP_SA_PARAMS,
+      dwellTimePerStopMin: 3,
+      avgBusSpeedKmh: 30,
+    };
+    setStops(bandungStops);
+    setTerminals(DEFAULT_TERMINALS);
+    setRouteTitle('Mode Klasik: Dalam Kota Bandung (8 Halte)');
+    setSaParams(bandungParams);
+    executeOptimization(bandungStops, DEFAULT_TERMINALS, bandungParams, true);
+    setActiveTab('dashboard');
+    showToast('Mode klasik 8 halte Kota Bandung berhasil dimuat.');
+  };
+
+  const handleLoadPreset = (preset) => {
+    const presetStops = preset.stopIds
+      .map((id) => INDONESIA_HUBS.find((h) => h.id === id))
+      .filter(Boolean)
+      .map((s) => ({ ...s }));
+    if (presetStops.length < 2) return;
+
+    const nextTerminals = { startId: preset.startId, endId: preset.endId };
+    setStops(presetStops);
+    setTerminals(nextTerminals);
+    setRouteTitle(preset.name);
+    setSaParams(DEFAULT_AKAP_SA_PARAMS);
+    executeOptimization(
+      presetStops,
+      nextTerminals,
+      DEFAULT_AKAP_SA_PARAMS,
+      false
+    );
+  };
+
+  const handleApplyRoute = async (
+    assembledStops,
+    startId,
+    endId,
+    newRouteTitle
+  ) => {
+    const nextTerminals = { startId, endId };
+    setStops(assembledStops);
+    setTerminals(nextTerminals);
+    setRouteTitle(newRouteTitle);
+    await executeOptimization(assembledStops, nextTerminals, saParams, false);
+    setActiveTab('dashboard');
   };
 
   return (
@@ -196,12 +315,14 @@ export default function App() {
         onRunOptimization={() => executeOptimization()}
         isOptimizing={isOptimizing}
         stopsCount={stops.length}
+        routeTitle={routeTitle}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
         <Header
           onOpenSidebar={() => setIsSidebarOpen(true)}
           onRunOptimization={() => executeOptimization()}
+          onOpenSearch={() => setActiveTab('search')}
           isOptimizing={isOptimizing}
           onExportStops={() =>
             exportStopsToCsv(stops, terminals.startId, terminals.endId)
@@ -218,8 +339,22 @@ export default function App() {
               startId={terminals.startId}
               endId={terminals.endId}
               result={result}
+              routeTitle={routeTitle}
               onNavigate={setActiveTab}
               onRunOptimization={() => executeOptimization()}
+            />
+          )}
+
+          {activeTab === 'search' && (
+            <RouteSearchPanel
+              stops={stops}
+              startId={terminals.startId}
+              endId={terminals.endId}
+              activePresetName={routeTitle}
+              isOptimizing={isOptimizing}
+              onApplyRoute={handleApplyRoute}
+              onLoadPreset={handleLoadPreset}
+              onLoadClassicBandung={handleLoadClassicBandung}
             />
           )}
 
@@ -233,6 +368,7 @@ export default function App() {
               onDeleteStop={handleDeleteStop}
               onChangeTerminals={handleChangeTerminals}
               onResetDefaults={handleResetDefaults}
+              onLoadClassicBandung={handleLoadClassicBandung}
               onExportStops={() =>
                 exportStopsToCsv(stops, terminals.startId, terminals.endId)
               }
@@ -255,7 +391,7 @@ export default function App() {
               endId={terminals.endId}
               saParams={saParams}
               onChangeParams={setSaParams}
-              onResetParams={() => setSaParams(DEFAULT_SA_PARAMS)}
+              onResetParams={() => setSaParams(DEFAULT_AKAP_SA_PARAMS)}
               onRunOptimization={() => executeOptimization()}
               isOptimizing={isOptimizing}
               result={result}
@@ -270,7 +406,7 @@ export default function App() {
 
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-5 right-5 z-[1000] flex items-center gap-2.5 rounded-xl bg-[#0b2545] px-4 py-3 text-xs font-semibold text-white shadow-xl ring-1 ring-sky-400/30">
+        <div className="fixed bottom-5 right-5 z-[1000] flex max-w-sm items-center gap-2.5 rounded-xl bg-[#0b2545] px-4 py-3 text-xs font-semibold text-white shadow-xl ring-1 ring-sky-400/30">
           <CheckCircle2 className="h-4 w-4 shrink-0 text-sky-400" />
           <span>{toastMessage}</span>
         </div>
@@ -278,4 +414,3 @@ export default function App() {
     </div>
   );
 }
-
